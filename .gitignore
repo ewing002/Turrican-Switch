@@ -1,0 +1,28 @@
+# Game files: the player's own extracted files, never committed
+/exefs/
+/romfs/
+/extracted/
+
+# Generated and intermediate output
+/work/
+/build/
+/generated/
+*.o
+*.obj
+
+# Tooling
+/tools/venv/
+__pycache__/
+
+# Upstream checkout (pulled by tools/setup; becomes a submodule later)
+/third_party/LASRecomp/
+/user/
+/dist/
+
+# Code generated from the game binaries (never published) and other local output
+/generated_nohle/
+*.dll
+*.nso
+*.log
+*.id
+/save/

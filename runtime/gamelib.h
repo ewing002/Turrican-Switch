@@ -1,0 +1,86 @@
+// The recompiled game code: a library built from the player's own game files (`make gen` + `make` in a source
+// checkout, the start screen's setup otherwise; runtime/gamebuild.c) and loaded at startup (runtime/gamelib.c).
+// Nothing from the game ships with the app.
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "cpu.h"
+
+#if defined(_WIN32)
+#define GAMELIB_NAME "turgame.dll"
+// The same code built for x86-64-v2 (no AVX2 / FMA / BMI2: CPUs before ~2013), loaded on such a CPU (gamelib.c)
+#define GAMELIB_NAME_COMPAT "turgame_v2.dll"
+#define GAMELIB_EXPORT __declspec(dllexport)
+#elif defined(__APPLE__)
+#define GAMELIB_NAME "turgame.dylib"
+#define GAMELIB_EXPORT __attribute__((visibility("default")))
+#else
+#define GAMELIB_NAME "turgame.so"
+#define GAMELIB_EXPORT __attribute__((visibility("default")))
+#endif
+
+// GAMELIB_ID (-D, from the Makefile): a hash of the generator and the headers the game code is compiled against. A
+// library built with another one is rebuilt, not loaded. A library's own id (its .id file, GameLibTables.id) is
+// GAMELIB_ID-<the first 16 hex digits of the game's main build ID>: switching game versions rebuilds it too.
+#ifndef GAMELIB_ID
+#define GAMELIB_ID "dev"
+#endif
+#define GAMELIB_ABI 3  // (2: subsdk0, the GLSL compiler, recompiled too; 3: the SDK at +0x1A000000, rt.h)
+#define GAMELIB_FULL_ID_SIZE 96
+
+// The id a library for the game files in game_dir has (<id>-<build ID>, id = GAMELIB_ID, or the iOS build's for an
+// export from the desktop: runtime/gamebuild.c); false when exefs/main is unreadable.
+static inline bool gamelib_full_id_for(const char *id, const char *game_dir, char *out, size_t size) {
+    char path[1100];
+    unsigned char hdr[0x60];
+    snprintf(path, sizeof path, "%s/exefs/main", game_dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    bool ok = fread(hdr, 1, sizeof hdr, f) == sizeof hdr && !memcmp(hdr, "NSO0", 4);
+    fclose(f);
+    if (!ok) return false;
+    int n = snprintf(out, size, "%s-", id);
+    for (int i = 0; i < 8 && n + 2 < (int)size; i++) n += snprintf(out + n, size - n, "%02X", hdr[0x40 + i]);
+    return true;
+}
+static inline bool gamelib_full_id(const char *game_dir, char *out, size_t size) {
+    return gamelib_full_id_for(GAMELIB_ID, game_dir, out, size);
+}
+
+typedef struct {
+    uint32_t abi;    // GAMELIB_ABI
+    const char *id;  // GAMELIB_ID-<build ID> (gamelib_full_id)
+    const uint64_t *main_addrs, *sdk_addrs;  // sorted guest addresses
+    const GuestFn *main_fns, *sdk_fns;       // the functions at them
+    const uint64_t *main_count, *sdk_count;
+    const uint64_t *sub0_addrs;              // subsdk0 (glslc), likewise
+    const GuestFn *sub0_fns;
+    const uint64_t *sub0_count;
+} GameLibTables;
+
+// The library's one exported function (tools/gamelib_entry.c).
+typedef const GameLibTables *(*GameLibEntry)(void);
+#define GAMELIB_ENTRY "lasgame_tables"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Loads the game code for the game files in game_dir (once; later calls return the first result). Looks at
+// LARECOMP_GAME_LIB, next to the executable (a source checkout's build/), then game_dir. false: why says what's wrong.
+bool gamelib_load(const char *game_dir, char *why, size_t why_size);
+// The tables of the loaded library (NULL before gamelib_load succeeds).
+const GameLibTables *gamelib_tables(void);
+// True when a library usable with this build is in one of those places (without loading it).
+bool gamelib_present(const char *game_dir);
+// iOS only: the app's own library (its id's GAMELIB_ID matches) - the game's build ID it was made for (16 hex digits,
+// the id's last part), whatever game files are there. false: none.
+bool gamelib_built_for(char *out, size_t size);
+
+#ifdef __cplusplus
+}
+#endif
